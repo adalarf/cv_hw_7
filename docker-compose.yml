@@ -1,0 +1,53 @@
+name: filament-demo
+
+services:
+  triton:
+    image: nvcr.io/nvidia/tritonserver:26.05-py3
+    command:
+      - tritonserver
+      - --model-repository=/models
+      - --allow-grpc=false
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./models:/models:ro
+
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/v2/models/filament/ready', timeout=3).close()"
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+
+  fastapi:
+    build: ./client
+    depends_on:
+      triton:
+        condition: service_healthy
+    environment:
+      TRITON_URL: http://triton:8000
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./results:/app/results
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=4).close()"
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10s
